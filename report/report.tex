@@ -1,0 +1,450 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\emergencystretch=2em
+
+\graphicspath{{../figures/}}
+\input{generated/numbers.tex}
+
+\newcommand{\RV}{\mathrm{RV}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title page
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\large HSE University, Faculty of Computer Science\\ Financial Mathematics --- project (final exam)\par}
+\vspace{2.2cm}
+{\LARGE\bfseries Does option dealers' hedging\\[4pt] destabilise the market?\par}
+\vspace{0.6cm}
+{\large An agent-based model calibrated to the S\&P 500\par}
+\vspace{2.2cm}
+{\large Arseniy Anoshin \quad Boris Kechko\par}
+\vspace{0.5cm}
+{\large 13 December 2026\par}
+\vfill
+{\small Code, data and every number in this report: the project repository (\texttt{scripts/} and \texttt{src/abm/}).\\
+Hypotheses were committed before the first experimental run (commit \texttt{1f63ea2}, file \texttt{hypotheses.md}).\par}
+\end{titlepage}
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+
+Banks that sell options to clients do not want to bet on the market. So they \emph{delta-hedge}: they hold just enough of the underlying stock that small price moves do not change the value of their book. When the price moves, the delta of the options changes, and the dealer has to trade again. The rate at which delta changes is the option's \emph{gamma}.
+
+The direction of this trade depends on the sign of the dealer's gamma.
+\begin{itemize}
+  \item A dealer who has \textbf{sold} options is \emph{short gamma}. After the price rises he must buy, after it falls he must sell. His hedging pushes the price further in the direction it already went.
+  \item A dealer who has \textbf{bought} options is \emph{long gamma}. He sells after a rise and buys after a fall. His hedging pushes against the move.
+\end{itemize}
+The intuition is clear: short gamma should make the market more volatile, long gamma calmer. This story is told often, from the GameStop ``gamma squeeze'' in 2021 to the current debate on same-day (0DTE) options on the S\&P 500. Theory supports it \citep{frey1997market,platen1998feedback,sircar1998general}, and so does recent empirical work \citep{ni2021does,anderegg2022impact,soebhag2023option}.
+
+\textbf{Question.} Does short-gamma hedging raise the volatility of the underlying, and how does this depend on the size of the dealers' book and on transaction costs?
+
+\textbf{Why it is worth asking.} Regulators and exchanges discuss limits on option activity because of this effect. But in a real market the effect is hard to isolate: dealer positions are not public and everything else moves at the same time. A simulation lets us change only the dealers' book and keep everything else identical.
+
+\textbf{What we do.} We build a market with four types of agents: fundamentalists, chartists, noise traders and option dealers. The dealers price and hedge straddles with Black--Scholes, the fundamental value follows the Heston model, and the model is calibrated to the S\&P 500 and the VIX in 2017--2025. We fix three hypotheses in advance and test them on 50 independent replications per configuration.
+
+\textbf{Main finding.} At the calibrated baseline, short-gamma hedging does \emph{not} raise volatility, so H1 is not supported: the difference is $\HoneRel\%$ of the volatility level, practically zero and, if anything, negative. The reason is that the calibrated market overshoots from day to day (negative autocorrelation of returns), and the dealers' positive feedback partly cancels this overshooting. Volatility goes up when the book is about four times larger, or, in an exploratory check, when the market under-reacts instead of overshooting. So the sign of gamma alone does not decide whether hedging destabilises the market. What decides it is the market's own autocorrelation and the size of the hedge relative to it.
+
+\textbf{Plan of the report.} Section~\ref{sec:lit} reviews the literature. Section~\ref{sec:hyp} states the hypotheses. Section~\ref{sec:model} describes the model and its calibration. Section~\ref{sec:results} reports the tests and the sensitivity analysis. Section~\ref{sec:concl} concludes and lists the limitations.
+
+% ---------------------------------------------------------------- 2
+\section{Literature review}\label{sec:lit}
+
+\paragraph{Hedging feedback in theory.}
+\citet{frey1997market} build an equilibrium model where ordinary investors trade next to ``program traders'' who replicate option payoffs. Market clearing gives a closed-form volatility of the stock: it is higher than without hedgers, and the increase grows with the hedgers' share of demand and with how concentrated their strikes are. This is the formal version of our mechanism, and it tells us to vary the size of the book. \citet{platen1998feedback} derive the price process from a similar equilibrium and show that the hedgers' gamma creates stochastic volatility and a volatility smile by itself, with no exogenous volatility factor. This is why we test the tails (H2) and not only the level of volatility. \citet{sircar1998general} let a minority of traders follow Black--Scholes hedges and obtain a nonlinear pricing equation; implied volatility rises with the hedgers' share. \citet{schonbucher2000feedback} let the hedger's own trades move the price in an illiquid market. The feedback raises volatility most near the strike and close to expiry, where gamma is largest, which is the reasoning behind H2. All these papers assume continuous trading and a stock price that reacts only to the hedgers and to a reference demand. Our model replaces the reference demand by heterogeneous agents who trade once a day.
+
+\paragraph{Evidence.}
+\citet{ni2021does} measure the net gamma of market makers stock by stock from data that identify who holds each option. Negative dealer gamma is followed by higher volatility and more large moves, positive gamma by lower volatility. \citet{baltussen2021hedging} study more than 60 futures markets and find intraday momentum into the close; for the S\&P 500 it appears when a proxy of dealer gamma is negative. \citet{barbon2020gamma} (working paper) show that gamma imbalance explains intraday momentum and reversal mainly in illiquid stocks: the effect depends on market depth. \citet{anderegg2022impact} model one market maker whose hedge hits the spot market through linear permanent impact, as in our model, and confirm higher volatility under negative gamma in FX options data. \citet{soebhag2023option} finds the same in the cross-section of US stocks. \citet{dim2024odte} (working paper) find that dealers' gamma in S\&P 500 same-day options is usually positive and goes with lower intraday volatility. \citet{garleanu2009demand} explain where the dealers' position comes from: end users are net long index options, so dealers are typically short. Together these papers predict our H1. Most of them measure effects at intraday horizons, which our daily model cannot see; we return to this in the limitations.
+
+\paragraph{Transaction costs.}
+\citet{leland1985option} shows that with proportional costs $k$ continuous hedging is infinitely expensive, and proposes to hedge discretely with an adjusted volatility $\sigma_L^2=\sigma^2\bigl(1+\sqrt{2/\pi}\,k/(\sigma\sqrt{\Delta t})\bigr)$ for a short option position. A larger $\sigma_L$ flattens the delta near the money, so the hedger trades less after a given move. This is the basis of H3.
+
+\paragraph{Agent-based markets and stylized facts.}
+\citet{lux1999scaling} show that fundamentalists and chartists who switch strategies generate fat tails and volatility clustering even when news is Gaussian. \citet{chiarella2009impact} combine fundamentalist, chartist and noise components in each agent's demand in a limit order book; the chartist part drives fat tails. Our non-dealer agents follow this template. \citet{kim1989investment} is an early agent-based simulation of our question: portfolio insurers, who sell after falls and buy after rises like a short-gamma hedger, make the simulated market far more volatile, which the authors link to the crash of 1987. Our dealers play the role of their insurers, but can also be long gamma. \citet{cont2001empirical} lists the stylized facts that a return series should show; we use it to validate the calibration. \citet{heston1993closed} models variance as a mean-reverting square-root process correlated with returns and prices options in closed form; the correlation produces skewness and the leverage effect. We use it for the fundamental value. \citet{bollerslev1986generalized} lets conditional variance depend on its own past as well as on past squared shocks; GARCH(1,1) captures persistent volatility with three parameters, and we use its persistence $\alpha+\beta$ to compare clustering in real and simulated returns. \citet{holm1979simple} proposes a step-down correction that controls the family-wise error rate without assumptions on the dependence between tests and is never less powerful than Bonferroni. \citet{jpmorgan1996riskmetrics} recommends an EWMA volatility with decay 0.94 for daily data; our dealers use it.
+
+\paragraph{What is new here.}
+The theory papers above have no other strategic traders, \citet{kim1989investment} have no option dealers and no calibration, and the empirical papers cannot change dealer positions while keeping everything else fixed. We put hedging dealers into a market whose other agents already produce realistic autocorrelation and mean reversion, and change only the dealers' book. This turns out to matter for the answer.
+
+% ---------------------------------------------------------------- 3
+\section{Hypotheses}\label{sec:hyp}
+
+All three hypotheses were written and committed before the first experimental run (commit \texttt{1f63ea2}). Common design:
+\begin{itemize}
+  \item Three configurations of the dealers' book: \textbf{short} (every dealer has sold the options), \textbf{neutral} (half sold, half bought, so net gamma is about zero) and \textbf{long}. Everything else is identical, and in all three the dealers trade.
+  \item One observation is one replication (one seed). No statistic is computed across the time steps of one run.
+  \item 50 replications per configuration, $T=1500$ daily steps, first 250 discarded as burn-in.
+  \item Common random numbers: seed $i$ is the same in every configuration, so H1 compares pairs.
+  \item $\alpha=0.05$; the three p-values are corrected by the Holm procedure because they come from the same model. Every test is reported with an effect size and a 95\% bootstrap confidence interval (10\,000 resamples over replications).
+\end{itemize}
+
+\textbf{H1 (principal).} \emph{Short-gamma hedging raises realised volatility.}
+\begin{itemize}
+  \item Quantity: $\RV=\mathrm{sd}(r_t)\sqrt{252}$ over the daily log returns after burn-in, one value per replication.
+  \item Prediction: $\RV_{\text{short}}>\RV_{\text{neutral}}$, because the hedging flow of a short-gamma dealer is positive feedback \citep{frey1997market,platen1998feedback}.
+  \item $H_0$: the median of $D_i=\RV_{\text{short},i}-\RV_{\text{neutral},i}$ is zero; $H_1$: it is positive.
+  \item Test: one-sided Wilcoxon signed-rank test on $D_i$. Effect size: mean of $D_i$ with bootstrap CI and Cohen's $d_z$. Robustness: paired $t$-test if Shapiro--Wilk does not reject normality of $D_i$.
+\end{itemize}
+
+\textbf{H2 (auxiliary).} \emph{Short-gamma hedging fattens the tails.}
+\begin{itemize}
+  \item Quantity: excess kurtosis of daily returns after burn-in, one value per replication.
+  \item Prediction: higher under short gamma, because dealer gamma is concentrated near strikes and expiries, so the feedback switches on and off \citep{barbon2020gamma,baltussen2021hedging}.
+  \item $H_0$: same distribution in both configurations; $H_1$: stochastically larger under short gamma.
+  \item Test: one-sided Mann--Whitney $U$ (no normality assumption; it ignores the pairing, which makes it conservative). Effect size: rank-biserial correlation $r_{rb}$ and difference of medians, both with bootstrap CI. Supplement: two-sample Kolmogorov--Smirnov test.
+\end{itemize}
+
+\textbf{H3 (auxiliary).} \emph{Leland transaction costs weaken the amplification.}
+\begin{itemize}
+  \item Setting: short-gamma dealers pay cost $k$ per unit of traded value and hedge with Leland's $\sigma_L$.
+  \item Quantity: amplification ratio $A=\RV_{\text{short}}(k)/\RV_{\text{neutral}}(k=0)$ for the same seed.
+  \item Prediction: $A$ falls as $k$ grows, because the feedback is proportional to gamma \citep{frey1997market} and $\sigma_L$ lowers gamma at the money \citep{leland1985option}.
+  \item Levels $k\in\{0,\,0.001,\,0.0025,\,0.005,\,0.01\}$, 50 replications each, each level with its own seeds (250 independent observations).
+  \item $H_0$: Spearman correlation between $k$ and $A$ is zero; $H_1$: it is negative.
+  \item Test: one-sided Spearman test. Effect size: $\rho$ with a bootstrap CI (resampling within levels). Supplement: OLS $\log A = a + b\,k$ with HC3 standard errors.
+\end{itemize}
+
+\textbf{Sensitivity analysis (pre-registered).} The size of the dealers' book is varied over five values and H1 is re-estimated at each.
+
+% ---------------------------------------------------------------- 4
+\section{The model}\label{sec:model}
+
+\subsection{Agents}
+
+There are $N=200$ agents in every run (Table~\ref{tab:params}). Each type is at least 15\% of the population. All orders are \emph{flows}: the number of shares an agent buys (positive) or sells (negative) in this step. Let $p_t$ be the log price and $f_t$ the log fundamental value.
+
+\begin{itemize}
+  \item \textbf{Fundamentalists} (60 agents) buy when the price is below the fundamental value:
+  $q^F_{i,t}=a_i\,(f_t-p_t)$, with $a_i=a\cdot U(0.5,1.5)$.
+  \item \textbf{Chartists} (60) follow the trend of the last $L_i$ days, $L_i\in\{5,\dots,60\}$:
+  $q^C_{i,t}=c_i\tanh\!\bigl(\beta\,\bar r_{i,t}/\hat\sigma^{d}_t\bigr)$, where $\bar r_{i,t}=(p_t-p_{t-L_i})/L_i$ is the average daily return and $\hat\sigma^{d}_t$ the current daily volatility estimate.
+  \item \textbf{Noise traders} (50) trade randomly: $q^N_{i,t}=\sigma_n\,\varepsilon_{i,t}$, $\varepsilon\sim N(0,1)$.
+  \item \textbf{Option dealers} (30) each hold a book of European straddles (a call plus a put) at strikes 95\%, 100\% and 105\% of the spot at issue, with 21 trading days to expiry. When a book expires it is cash-settled and replaced by new straddles at the current spot. Expiry dates are staggered across dealers. A dealer holds $o_j=s_j\,n$ straddles, with $s_j=-1$ if he sold them and $s_j=+1$ if he bought them. Every day he prices the book with Black--Scholes at volatility $\hat\sigma_t$ and trades the stock to be delta-neutral:
+  \[
+     q^D_{j,t}=-o_j\,\Delta^{\text{book}}_{j}(S_t,\tau_{j,t},\hat\sigma_t)-H_{j,t-1},
+  \]
+  where $H_{j,t-1}$ is his stock position. In H3 the short dealer uses Leland's $\sigma_L$ instead of $\hat\sigma_t$ and pays $k\,|q^D|\,S$ on every trade. We plug $k$ into Leland's formula as the round-trip cost and charge it per one-way trade in the dealer's cash account. The charge only affects the dealer's P\&L, which does not feed back into any decision, so it has no effect on the tests.
+\end{itemize}
+
+Figure~\ref{fig:scheme} shows one day of the model, and Algorithm~\ref{alg:step} gives the exact order of operations. The dealer's rule contains nothing about volatility: he only keeps his delta at zero. Whether this stabilises or destabilises the market is decided by how his trades interact with the other agents' orders through the price.
+
+\subsection{Environment}
+
+\textbf{Matching mechanism: linear price impact.} All orders of day $t$ are netted, and the log price moves in proportion to the net order:
+\[
+   p_{t+1}=p_t+\frac{1}{N}\Bigl(\sum_i q^F_{i,t}+\sum_i q^C_{i,t}+\sum_i q^N_{i,t}+\sum_j q^D_{j,t}\Bigr).
+\]
+A market maker absorbs the imbalance at the new price $S_{t+1}=e^{p_{t+1}}$, and every agent's cash and holdings are updated at that price. This is a Walrasian-type clearing with a fixed impact coefficient, close to the linear permanent impact of \citet{anderegg2022impact}.
+\emph{Units.} All orders are measured in the same abstract unit: one unit of net order moves the log price by $1/N$. The parameters $a$, $c$, $\sigma_n$ and the size of the option book are therefore not in shares or dollars but in ``price impact'' units. The calibration fixes $a$ and $\sigma_n$ from the data. The size of the book is not identified by our data; the interpretable quantity is the feedback coefficient $m$ defined below.
+\emph{What it rules out:} there is no order book, so the model has no bid--ask spread, no market depth that changes over time, no queue priority and no trading inside a day. Hence we make no claims about spreads or liquidity, and every agent, including the dealer, reacts to yesterday's price with a one-day lag.
+
+\textbf{Option pricing model:} Black--Scholes prices, deltas and gammas of straddles (\texttt{src/\allowbreak abm/\allowbreak options.py}); Leland's adjusted volatility for H3.
+
+\textbf{Computed volatility.} Two volatilities are computed, not fixed. (i) The fundamental value follows the Heston model, $df=(\mu-\tfrac12 v)dt+\sqrt v\,dW_1$, $dv=\kappa(\theta-v)dt+\xi\sqrt v\,dW_2$, $\mathrm{corr}(dW_1,dW_2)=\rho$, simulated by an Euler scheme with full truncation of $v$. (ii) Dealers and chartists use the EWMA estimate $\hat\sigma^2_{t+1}=0.94\,\hat\sigma^2_t+0.06\,r_{t+1}^2\cdot252$ of the \emph{simulated} price, floored at 5\%.
+
+\textbf{Dynamics and logging.} Time is discrete, one step is one trading day, $t=0,\dots,1500$. Every step updates the price, $\hat\sigma_t$, the option books and all portfolios. The code logs at every step the price, fundamental value and variance, $\hat\sigma_t$, the dealers' delta before hedging, the feedback coefficient $m_t$ (below), the order flow and wealth of each agent type, and transaction costs.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=6mm and 9mm, every node/.style={font=\small},
+  box/.style={draw=black!50, rounded corners=2pt, align=center, minimum height=8mm, inner sep=4pt, fill=black!3},
+  arr/.style={-{Stealth[length=2mm]}, black!70}]
+  \node[box] (h) {Heston fundamental\\ value $f_t$};
+  \node[box, right=of h] (a) {Fundamentalists, chartists,\\ noise traders: orders $q_t$};
+  \node[box, right=of a] (m) {Linear impact:\\ $p_{t+1}=p_t+\frac1N\sum q_t$};
+  \node[box, below=10mm of a] (d) {Dealers: Black--Scholes delta\\ hedge of straddle book};
+  \node[box, below=10mm of m] (s) {EWMA volatility $\hat\sigma_t$};
+  \draw[arr] (h) -- (a);
+  \draw[arr] (a) -- (m);
+  \draw[arr] (d.north east) -- node[right, pos=0.35, font=\footnotesize]{hedge orders} (m.south west);
+  \draw[arr] (m) -- (s);
+  \draw[arr] (s) -- (d);
+  \draw[arr] (m.north) -- ++(0,5mm) -| node[above, pos=0.25, font=\footnotesize]{price $p_{t+1}$, next day} (a.north);
+\end{tikzpicture}
+\caption{One day of the model. The dealers' rule only keeps their delta at zero; any effect on volatility comes through the price.}
+\label{fig:scheme}
+\end{figure}
+
+\begin{algorithm}[t]
+\caption{One simulation step $t$ (vectorised over replications in \texttt{src/abm/model.py})}
+\label{alg:step}
+\begin{algorithmic}[1]
+\State $\hat\sigma_t \gets \max(\sqrt{\hat\sigma^2_t},\,0.05)$
+\For{each dealer $j$}
+  \If{his book expires today}
+     \State cash $\gets$ cash $+\,o_j\sum_K |S_t-K|$ \Comment{settle old straddles}
+     \State strikes $\gets S_t\cdot(0.95,\,1,\,1.05)$; cash $\gets$ cash $-\,o_j\cdot\text{BS price}$ \Comment{open new book}
+  \EndIf
+  \State $\sigma_j \gets \hat\sigma_t$, or Leland $\sigma_L$ if $k>0$
+  \State $q^D_j \gets -o_j\,\Delta^{\text{book}}_j(S_t,\tau_j,\sigma_j) - H_j$
+\EndFor
+\State compute $q^F, q^C, q^N$ from $f_t$, $p_t$, the past prices and $\hat\sigma_t$
+\State $p_{t+1} \gets p_t + \frac1N\sum(\text{all orders})$ \Comment{linear price impact}
+\State settle every order at $S_{t+1}$; dealers pay $k\,|q^D|\,S_{t+1}$
+\State $\hat\sigma^2_{t+1} \gets 0.94\,\hat\sigma^2_t + 0.06\,(p_{t+1}-p_t)^2/\Delta t$
+\State log price, $\hat\sigma$, $m_t$, flows and wealth
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{How strong is the feedback?} After a return $r_t$ the dealers' book delta changes by about $\Gamma S\,r_t$ per straddle, so their next-day order moves the price by
+\[
+   m_t\,r_t,\qquad m_t=-\frac{1}{N}\sum_j o_j\,\Gamma^{\text{book}}_{j,t}\,S_t .
+\]
+We log $m_t$. It reads simply: a 1\% move today makes the dealers' hedging move the price by $m_t$\% tomorrow. At the baseline book, the average $m$ is $\FeedbackShort$ under short gamma and $\FeedbackLong$ under long gamma (Figure~\ref{fig:mechanism}a). The size of the book (open interest) is not identified by our data, and it was not fixed in the pre-registration. We set the baseline to 0.003 after one debugging run with uncalibrated parameters (20 seeds), in which a ten times larger book gave $m\approx0.7$. We chose 0.003 so that $m\approx0.1$; this was done before the calibration and before any experiment. At this size dealers' hedges are $\DealerShare\%$ of all traded volume in the neutral configuration. The pre-registered sensitivity analysis varies the book so that $m$ runs from $\SensFbMin$ to $\SensFbMax$.
+
+\subsection{Calibration}
+
+\textbf{Data.} Instrument: the S\&P 500 index; daily closes and the VIX index from FRED (series \texttt{SP500} and \texttt{VIXCLS}), \DataStart{} to \DataEnd{}, $\Ndays$ trading days (\texttt{scripts/01\_calibrate.py}).
+
+\textbf{Estimated from the data.}
+\begin{itemize}
+  \item \emph{Method of moments:} $\rho=\CalRho$ as the correlation of daily returns with innovations of $\text{VIX}^2$, and $\mu=\CalMu$ from mean returns. An AR(1) of $\text{VIX}^2$ gives $\kappa_{\text{VIX}}=\CalKappaVix$ and $\xi_{\text{VIX}}=\CalXiVix$; they serve as the starting point.
+  \item \emph{Simulated method of moments (SMM):} $\theta$, $\kappa$, $\xi$, the fundamentalist strength $a$ and the noise scale $\sigma_n$ are chosen so that the neutral baseline (20 calibration seeds, disjoint from all experiment seeds) matches five moments of real returns: annual volatility, lag-1 autocorrelation, mean ACF of $|r|$ at lags 1--20 and 21--100, and excess kurtosis. Nelder--Mead with $\CalNeval$ evaluations, which is the cap we set; the optimiser did not formally converge, but the best points in the last evaluations differ by less than 0.1\% of the loss. The final loss is $\CalLoss$, and $\KurtShareLoss\%$ of it comes from the kurtosis moment, which the model cannot match. Result: $\theta=\CalTheta$, $\kappa=\CalKappa$, $\xi=\CalXi$, $a=\CalFund$, $\sigma_n=\CalNoise$. The fitted $\kappa$ is much smaller than $\kappa_{\text{VIX}}$: realised volatility of the S\&P 500 is more persistent than the one-factor VIX dynamics imply.
+\end{itemize}
+\textbf{Taken from the literature:} the EWMA decay 0.94 \citep{jpmorgan1996riskmetrics} and the range of transaction costs in H3. \textbf{Our assumptions} (not identified by the data, see Table~\ref{tab:params}): the population mix, the chartists' strength and windows, the option book and its size. The size of the book is varied in the sensitivity analysis.
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Parameters of the baseline. ``data (SMM)'' = simulated method of moments, ``data (MoM)'' = method of moments on S\&P 500 and VIX.}
+\label{tab:params}
+\input{generated/tab_params.tex}
+\end{table}
+
+\textbf{Stylized facts.} Table~\ref{tab:stylized} and Figure~\ref{fig:stylized} compare the real series with the 50 baseline replications of the main experiment. Facts reproduced quantitatively (real value inside the model's 5--95\% range):
+\begin{itemize}
+  \item \emph{volatility clustering}: the ACF of $|r|$ is positive and decays slowly over 100 lags, as in the data (Figure~\ref{fig:stylized}c);
+  \item \emph{negative lag-1 autocorrelation of returns}: $\RealACone$ in the data (targeted);
+  \item \emph{GARCH(1,1) persistence}, not targeted: $\alpha+\beta=\GarchReal$ in the data, $\GarchSim$ (median) in the model. This match is weak: in $\GarchBoundShare\%$ of the replications the estimate is above 0.999, close to the unit-root boundary.
+\end{itemize}
+Facts reproduced only qualitatively (right sign, real value outside the range):
+\begin{itemize}
+  \item \emph{heavy tails} (Figure~\ref{fig:stylized}d);
+  \item \emph{leverage effect}, not targeted: falls are followed by higher volatility, but the effect is about half the size of the real one.
+\end{itemize}
+\textbf{A caveat that matters for the results.} The real lag-1 autocorrelation of $\RealACone$ is driven by the crash of spring 2020. Without 15 February -- 31 May 2020 it is $\RealAConeExCovid$, and the kurtosis falls from $\RealKurt$ to $\RealKurtExCovid$. Our SMM matched the full-period value, so the calibrated fundamentalists close $\varphi=\CalPhi$ of the mispricing per day, which is more than all of it, and the market overshoots. Section~\ref{sec:phi} shows that this choice decides the sign of H1.
+Two facts are not reproduced at all. Daily kurtosis is $\CalFitKurt$ against $\RealKurt$ in the data; the real number is driven by March 2020, which a one-factor Heston fundamental cannot generate. And monthly returns in the model stay fat-tailed, while real monthly returns are close to normal: our volatility regimes last too long.
+
+\textbf{Where the stylized facts come from.} Heavy tails and volatility clustering are inherited from the Heston fundamental; the agents do not create them. When we switch off stochastic volatility ($\xi\to0$, an exploratory check in Section~\ref{sec:robust}), excess kurtosis falls from $\BaseKurtMed$ to $\CVKurt$ and the mean ACF of $|r|$ from $\BaseAcf$ to $\CVAcf$. The negative autocorrelation and the effect of hedging, which is what we test, do come from the agents and survive without stochastic volatility.
+
+\begin{table}[t]
+\centering\small
+\caption{Stylized facts: S\&P 500 2017--2025 against the neutral baseline (50 replications of the main experiment, statistics computed per replication). ``Targeted'' = used in the SMM objective.}
+\label{tab:stylized}
+\input{generated/tab_stylized.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_stylized.pdf}
+\caption{Calibration check. (a) S\&P 500 daily log returns, 2017--2025. (b) One replication of the neutral baseline, same scale. (c) Autocorrelation of absolute returns: S\&P 500 and the median and 5--95\% band of 50 baseline replications; dashed: ACF of raw S\&P 500 returns. (d) Density of standardised returns on a log scale against the normal density. Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:stylized}
+\end{figure}
+
+% ---------------------------------------------------------------- 5
+\section{Results}\label{sec:results}
+
+In total the experiments contain $\Nruns$ runs (\texttt{scripts/02\_run\_experiments.py}); all statistics are in \texttt{results/tests.json} (\texttt{scripts/03\_analysis.py}). Table~\ref{tab:tests} summarises the three pre-registered tests.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Pre-registered tests. One-sided p-values; $p_{\text{Holm}}$ is Holm-adjusted across H1--H3. CIs are percentile bootstrap over replications.}
+\label{tab:tests}
+\input{generated/tab_tests.tex}
+\end{table}
+
+\subsection{H1: short gamma does not raise volatility at the baseline book}
+
+At the baseline book, the mean daily realised volatility is $\RVShort$ under short gamma and $\RVNeutral$ in the neutral configuration (Figure~\ref{fig:h1}). The paired difference is $\HoneDiff$, 95\% CI $[\HoneCIlo,\ \HoneCIhi]$, or $\HoneRel\%$ of the neutral level (CI $[\HoneRelLo\%,\ \HoneRelHi\%]$). Only $\HoneSharePos\%$ of the 50 seeds show a positive difference. The one-sided Wilcoxon test gives $W=\HoneW$, $p\HoneP$ (Holm: $\HonePholm$). We keep $H_0$. The effect actually has the opposite sign: the CI lies entirely below zero, $d_z=\HoneDz$. Shapiro--Wilk does not reject normality of $D_i$ ($p=\HoneSW$), so the paired $t$-test applies and agrees ($t=\HoneT$, one-sided $p\HoneTp$). The skewness of $D_i$ is $\HoneSkew$, so the symmetry assumption of the Wilcoxon test is roughly met.
+
+\textbf{How big is the effect?} The difference is $\HoneAbsPP$ percentage points of annual volatility, while volatility itself varies by $\RVsdSeeds$ points from seed to seed. It is statistically clear only because common random numbers remove that variation. With 50 pairs, the design detects a relative effect of $\HoneMDE\%$ with 80\% power (one-sided paired $t$-test, $\alpha=0.05$), so the test was not underpowered for effects of a few percent. An equivalence test (TOST) with bounds of $\pm\TostBoundRV\%$ of the volatility level puts the effect inside the bounds ($p=\HoneTostP$). We take $\pm\TostBoundRV\%$ (about 0.2 volatility points) as a change too small to matter for anyone who prices or risk-manages options. We chose the bounds after seeing the data, so this check is exploratory. We read the result as \emph{practically zero, if anything slightly negative}. The negative sign comes from the confidence interval of a one-sided test, so it is also exploratory.
+
+\textbf{Why?} Figure~\ref{fig:mechanism}b shows the mechanism. Even without dealers, the calibrated market overshoots: fundamentalists react strongly to mispricing ($\varphi=a\cdot60/200=\CalPhi$ of the gap per day), so a move today is partly reversed tomorrow and the lag-1 autocorrelation of returns is negative ($\AConeNeutral$ in the neutral configuration, matched to $\RealACone$ in the S\&P 500). Short-gamma hedging adds positive feedback of size $m\approx\FeedbackShort$, which cancels part of this overshooting: the autocorrelation rises to $\AConeShort$, and a less ``zig-zag'' path has slightly lower daily volatility. Long-gamma hedging adds negative feedback on top of the overshooting ($\AConeLong$) and raises daily volatility by $\ExplLongRV$ (exploratory, two-sided Wilcoxon $p\ExplLongRVp$). At the monthly horizon none of this matters: monthly volatility is $\RVmShort$, $\RVmNeutral$ and $\RVmLong$ in the three configurations, because the fundamentalists pin the price to the fundamental value.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.66\textwidth]{fig_h1.pdf}
+\caption{H1. Daily realised volatility relative to the neutral configuration with the same seed, baseline book, 50 seeds. Points: replications; black: mean with 95\% CI. Left: short gamma (the pre-registered H1 comparison). Right: long gamma (exploratory). Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:h1}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_mechanism.pdf}
+\caption{Mechanism. (a) Feedback coefficient $m_t$ (price move added by next-day hedging per 1\% move today) in one replication (seed 1000), baseline book, short and long gamma. (b) Lag-1 autocorrelation of daily returns per replication, baseline book, 50 seeds per configuration; bars and labels are means. Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:mechanism}
+\end{figure}
+
+\subsection{Sensitivity: the sign flips when the book is large}
+
+Table~\ref{tab:sens} and Figure~\ref{fig:sens}a repeat the H1 comparison for five book sizes, each on the same 50 seeds. For small and baseline books, short gamma lowers volatility a little. Around $m\approx0.2$ the effect crosses zero, and at the largest book ($m\approx\SensFbMax$) short gamma raises volatility by $\SensRelMax\%$, clearly significant. \textbf{So the conclusion of H1 does not survive the sensitivity analysis in a simple way: its direction depends on the size of the book.} Short-gamma hedging destabilises the market only when its feedback is large compared with the market's own mean reversion. This is consistent with \citet{barbon2020gamma}, who find gamma effects mostly in illiquid stocks, where the same hedge is large relative to depth.
+
+\begin{table}[t]
+\centering\small
+\caption{Sensitivity of H1 to the size of the option book. Same 50 seeds at every level. Relative effect = mean of $\RV_{\text{short}}/\RV_{\text{neutral}}-1$ with bootstrap CI; $p$: one-sided Wilcoxon, not Holm-adjusted.}
+\label{tab:sens}
+\input{generated/tab_sensitivity.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_sensitivity.pdf}
+\caption{Sensitivity of H1: change in daily realised volatility, short against neutral, same 50 seeds at every point. Error bars: 95\% bootstrap CI. Dotted lines: baseline. (a) Five sizes of the option book (pre-registered); labels: average feedback $m$ under short gamma. (b) Five values of the fundamentalists' strength $\varphi$ at the baseline book (exploratory); labels: lag-1 autocorrelation of returns in the neutral configuration. Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:sens}
+\end{figure}
+
+\subsection{Exploratory: the market's own mean reversion decides the sign}\label{sec:phi}
+
+This check was added after we saw the H1 result and is not pre-registered. We keep the baseline book and change only the fundamentalists' strength $\varphi$, the share of the mispricing they close per day, on the same 50 seeds (Table~\ref{tab:phi}, Figure~\ref{fig:sens}b). When $\varphi<1$ the market under-reacts and returns are positively autocorrelated; short-gamma hedging then raises volatility, by $\PhiMinRel\%$ at $\varphi=\PhiMin$. At $\varphi=0.9$, where the autocorrelation is close to the ex-COVID value of the S\&P 500 ($\PhiNineACone$ against $\RealAConeExCovid$), the effect is $\PhiNineRel\%$, CI $[\PhiNineRelLo\%,\ \PhiNineRelHi\%]$, $p\PhiNineP$ (one-sided Wilcoxon, no correction). When $\varphi>1$ the sign flips, down to $\PhiMaxRel\%$ at $\varphi=\PhiMax$. So the answer to H1 depends on a parameter that our calibration pins down with the help of one crisis. With a calibration that excludes spring 2020, H1 would probably have been supported, with a small effect. We report this as a new question to test in a pre-registered way, not as a result.
+
+\begin{table}[t]
+\centering\small
+\caption{Exploratory sensitivity of H1 to the fundamentalists' strength $\varphi$, baseline book, same 50 seeds. Relative effect = mean of $\RV_{\text{short}}/\RV_{\text{neutral}}-1$ with bootstrap CI; $p$: one-sided Wilcoxon, not adjusted.}
+\label{tab:phi}
+\input{generated/tab_phi.tex}
+\end{table}
+
+\subsection{H2: no effect in the pre-registered test, a small one in a paired test}\label{sec:h2}
+
+The median excess kurtosis is $\HtwoMedS$ under short gamma and $\HtwoMedN$ in the neutral configuration (Figure~\ref{fig:h2}); the difference of medians is $\HtwoMedDiff$, CI $[\HtwoMedLo,\ \HtwoMedHi]$. Mann--Whitney gives $U=\HtwoU$, $p=\HtwoP$ (Holm: $\HtwoPholm$), $r_{rb}=\HtwoRB$ with CI $[\HtwoRBlo,\ \HtwoRBhi]$. The KS test does not find a difference in shape either ($D=\HtwoKSD$, $p=\HtwoKSp$). The share of days with moves above 4 s.d. is $\HtwoExtS\%$ against $\HtwoExtN\%$. We keep $H_0$.
+
+\textbf{A paired check (added after review, not pre-registered).} Both samples come from the same seeds, so Mann--Whitney ignores the pairing and loses power. The Wilcoxon signed-rank test on paired differences of kurtosis does find an increase under short gamma: mean difference $\HtwoPairedDiff$, CI $[\HtwoPairedLo,\ \HtwoPairedHi]$, $W=\HtwoPairedW$, $p\HtwoPairedP$. The paired design detects a kurtosis difference of $\HtwoMDE$ with 80\% power. The effect is small next to a median kurtosis of $\HtwoMedN$ and a seed-to-seed range of $\KurtPfive$--$\KurtPninetyfive$ (5--95\%): it lies inside equivalence bounds of $\pm\TostBoundKurt$, less than a tenth of that range (TOST $p\HtwoTostP$, bounds chosen after the data). So a test that was not in the pre-registration suggests a small increase in tail heaviness under short gamma, which the pre-registered unpaired test could not see. We treat it as a hypothesis for a new pre-registered test, not as support for H2.
+
+Two features of the design keep the effect small. First, tails come from the Heston fundamental (Section~\ref{sec:robust}). Second, the feedback hardly pulses. The 30 dealers' expiries are spread over the month and every roll resets strikes at the money, so $m_t$ stays between $\FbExLo$ and $\FbExHi$ (5--95\% range, seed 1000) instead of spiking at a common expiry. The mechanism behind H2 needs such spikes, so our design gave it little room.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{fig_h2.pdf}
+\caption{H2. Empirical CDF of excess kurtosis of daily returns per replication, short gamma and neutral, baseline book, 50 seeds each. Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:h2}
+\end{figure}
+
+\subsection{H3: Leland costs have no effect where there is nothing to weaken}
+
+At the baseline book, $A$ is $\HthreeAzero$ at $k=0$ and $\HthreeAmax$ at $k=0.01$ (Figure~\ref{fig:h3}a). Spearman's $\rho=\HthreeRho$, CI $[\HthreeRhoLo,\ \HthreeRhoHi]$, $p=\HthreeP$ (Holm: $\HthreePholm$); the OLS slope of $\log A$ on $k$ is $\HthreeSlope$, CI $[\HthreeSlopeLo,\ \HthreeSlopeHi]$. We keep $H_0$. The Leland adjustment does lower the feedback, from $m=\FbLelandZero$ to $\FbLelandMax$, but at this book size short gamma does not amplify volatility in the first place (H1), so there is no amplification for costs to weaken.
+
+\textbf{Exploratory follow-up (not pre-registered).} We repeated the H3 design with the largest book (open interest 0.012), where amplification exists, on new seeds. There $A$ falls from $\HthreeHighAzero$ at $k=0$ to $\HthreeHighAmax$ at $k=0.01$ (Figure~\ref{fig:h3}b): Spearman $\rho=\HthreeHighRho$, CI $[\HthreeHighRhoLo,\ \HthreeHighRhoHi]$, $p\HthreeHighP$ without correction; OLS slope $\HthreeHighSlope$, CI $[\HthreeHighSlopeLo,\ \HthreeHighSlopeHi]$. Costs remove about a third of the extra volatility. This is a new question answered after seeing the data, so it is evidence to test again, not a confirmed result.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_h3.pdf}
+\caption{H3. Amplification ratio $A=\RV_{\text{short}}(k)/\RV_{\text{neutral}}(k=0)$ against the transaction cost $k$, 50 seeds per level, own seeds at each level. Black: mean with 95\% CI. (a) Baseline book, the pre-registered test. (b) Largest book (open interest 0.012), exploratory. Produced by \texttt{scripts/04\_figures.py}.}
+\label{fig:h3}
+\end{figure}
+
+\subsection{Exploratory: robustness checks}\label{sec:robust}
+
+These checks were added after an internal review and are not pre-registered. Each uses the baseline book and the same 50 seeds as the main experiment (Table~\ref{tab:robust}).
+
+\textbf{Constant fundamental volatility} ($\xi\to0$). Heavy tails and volatility clustering disappear, but the effect of the short book on volatility remains, $\CVRel\%$, CI $[\CVRelLo\%,\ \CVRelHi\%]$. So the H1 result does not rely on the stochastic volatility of the fundamental.
+
+\textbf{Stronger chartists.} At the baseline, chartists account for only $\ShareChart\%$ of gross order volume (fundamentalists $\ShareFund\%$, noise traders $\ShareNoise\%$, dealers $\ShareDealer\%$, neutral configuration). With ten times stronger chartists their share rises to $\ChartTenShare\%$, the lag-1 autocorrelation moves from $\AConeNeutral$ to $\ChartTenACone$, and the effect of the short book moves to $\ChartTenRel\%$, CI $[\ChartTenRelLo\%,\ \ChartTenRelHi\%]$, which includes zero. The direction matches Section~\ref{sec:phi}: the less the market overshoots on its own, the less negative (or more positive) the effect of short-gamma hedging.
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Exploratory robustness checks, neutral configuration unless stated, same 50 seeds. Kurtosis: median excess kurtosis of daily returns; ACF $|r|$: mean over lags 1--20; chartist volume: share of gross order volume. Last column: mean of $\RV_{\text{short}}/\RV_{\text{neutral}}-1$ with bootstrap CI.}
+\label{tab:robust}
+\input{generated/tab_robust.tex}
+\end{table}
+
+% ---------------------------------------------------------------- 6
+\section{Conclusions}\label{sec:concl}
+
+\textbf{Which hypotheses survived.} None of the three, after Holm correction.
+\begin{itemize}
+  \item \textbf{H1} is not supported: at the calibrated baseline, the effect of short-gamma hedging on daily volatility is practically zero, $\HoneRel\%$ (CI $[\HoneRelLo\%,\ \HoneRelHi\%]$), and if anything negative. It raises volatility when the book is about four times larger (Table~\ref{tab:sens}) or, in an exploratory check, when the market under-reacts ($\varphi<1$, Table~\ref{tab:phi}). The effects are small: at most a few percent of the volatility level.
+  \item \textbf{H2}: the pre-registered test finds no effect on tails. A paired test added after review suggests a small increase in kurtosis ($\HtwoPairedDiff$), well inside $\pm\TostBoundKurt$; it needs a new pre-registered test.
+  \item \textbf{H3}: no effect at the baseline book; in an exploratory run with a large book, Leland costs remove about a third of the amplification.
+\end{itemize}
+
+\textbf{The main lesson (from exploratory analysis, to be tested again).} ``Short gamma means more volatility'' is a statement about hedging in isolation. Hedging adds positive feedback to returns, and what this does depends on the autocorrelation the market already has. If the market under-reacts, the feedback adds momentum and raises volatility. If it overshoots, the feedback first cancels part of the overshooting and lowers volatility; it destabilises only when it is large, here when a 1\% move triggers dealer trades worth another 0.2--0.4\% the next day (Table~\ref{tab:sens}).
+
+\textbf{What it would mean for a real market.} The risk from dealers' short gamma should be judged together with liquidity and mean reversion, not by the sign of gamma alone. Days with large dealer short gamma \emph{and} weak mean reversion, such as thin markets or days with few fundamental traders, are the dangerous combination. This matches the evidence that gamma effects are concentrated in illiquid stocks \citep{barbon2020gamma}.
+
+\textbf{Limitations (specific to this model).}
+\begin{enumerate}
+  \item \textbf{Daily steps.} Everyone, dealers included, reacts with a one-day lag. Real dealers hedge within the day, and most empirical effects are intraday \citep{baltussen2021hedging,dim2024odte}. With a one-day lag, negative feedback can overshoot, which is why long gamma raised volatility here.
+  \item \textbf{Linear impact without an order book.} The impact coefficient is constant, so liquidity cannot dry up exactly when hedging flows are large, which is the scenario of a gamma squeeze.
+  \item \textbf{Exogenous option book.} The size and sign of open interest are fixed parameters; customers do not react to prices, and the book does not grow in a selloff.
+  \item \textbf{Size of the book is not calibrated.} We have no public data on dealer gamma for the S\&P 500 in our units; this is why it is the sensitivity parameter.
+  \item \textbf{Tails.} A one-factor Heston fundamental gives daily kurtosis $\CalFitKurt$ against $\RealKurt$ in the data, and monthly returns that are too fat-tailed.
+  \item \textbf{Fixed strategies.} Agents do not switch between strategies as in \citet{lux1999scaling}, so herding cannot amplify the dealers' flow.
+  \item \textbf{The sign of H1 depends on one calibrated parameter.} The fundamentalists' strength $\varphi=\CalPhi$ comes from matching a lag-1 autocorrelation that is driven by spring 2020 (Section~\ref{sec:phi}).
+  \item \textbf{Weak chartists.} With the assumed strength $c$, chartists place only $\ShareChart\%$ of the order volume, so the trend-following side of the market is thin. With ten times stronger chartists the H1 effect moves to about zero (Table~\ref{tab:robust}).
+  \item \textbf{Stylized facts are inherited, not emergent.} Heavy tails and clustering come from the Heston fundamental and vanish when its volatility is constant. Only the autocorrelation and the hedging effect come from the agents.
+  \item \textbf{The design damps the mechanism of H2.} Staggered expiries and strikes reset at the money keep dealer gamma almost constant. Testing H2 properly needs a common monthly expiry and fixed strikes.
+  \item \textbf{Calibration.} The SMM stopped at the evaluation cap, and the model cannot match kurtosis, which dominates the loss. The system is exactly identified (five moments, five parameters), so there is no overidentification test, and we report no standard errors. The simulated series are shorter than the real one (1250 against $\Ndays$ days).
+  \item \textbf{No power analysis before the runs.} We fixed neither a smallest effect of interest nor the power in advance; the power and equivalence checks above were done afterwards.
+\end{enumerate}
+
+\textbf{What we would do next.} (0) Recalibrate without spring 2020, or with a robust autocorrelation target, and re-test H1 with a pre-registered design; (1) split each day into intraday steps and let dealers hedge at a higher frequency than the other agents; (2) replace linear impact with a limit order book whose depth responds to volatility; (3) make the size of the book respond to prices (customers buying puts in a selloff); (4) re-test the exploratory Leland, $\varphi$ and paired-H2 results with a pre-registered design, a stated smallest effect of interest and a power calculation; (5) give dealers a common monthly expiry, so that gamma pulses as H2 assumes.
+
+% ---------------------------------------------------------------- refs
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% ---------------------------------------------------------------- appendix
+\appendix
+\section{Reproducibility and the map from figures to code}
+
+Running the four scripts in order recreates every table, figure and number in this report (about two minutes on a laptop):
+\begin{verbatim}
+python scripts/01_calibrate.py        # results/calibration.json
+python scripts/02_run_experiments.py  # results/metrics.csv, *.npz
+python scripts/03_analysis.py         # results/tests.json, report/generated/*.tex
+python scripts/04_figures.py          # figures/*.pdf
+\end{verbatim}
+Unit tests (\texttt{tests/test\_model.py}) check put--call parity, Greeks against finite differences, the Leland adjustment, reproducibility by seed, common random numbers across configurations, the sign of the feedback coefficient, delta-neutrality of dealers and the GARCH estimator.
+
+\begin{center}\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.6\textwidth}l}
+\toprule
+Item & Produced by \\
+\midrule
+Tables~\ref{tab:params}--\ref{tab:robust} & \texttt{scripts/03\_analysis.py} \\
+Every number in the text (macros in \texttt{report/generated/numbers.tex}) & \texttt{scripts/03\_analysis.py} \\
+Figures~\ref{fig:stylized}, \ref{fig:h1}, \ref{fig:mechanism}, \ref{fig:sens}, \ref{fig:h2}, \ref{fig:h3} & \texttt{scripts/04\_figures.py} \\
+Calibrated parameters & \texttt{scripts/01\_calibrate.py} \\
+Seeds: calibration 9000--9019; main and sensitivity 1000--1049; H3 $2000+100j+i$; exploratory H3 $3000+100j+i$; exploratory $\varphi$, constant volatility and chartist checks 1000--1049 & \texttt{scripts/02\_run\_experiments.py} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Use of generative AI tools}\label{sec:ai}
+Following Section~5 of the assignment, we state where generative AI tools were used.
+\begin{itemize}
+  \item \textbf{Topic.} We chose the research topic in a discussion with a generative AI assistant.
+  \item \textbf{Code.} Some of the harder code was generated with Claude (Anthropic), an AI assistant, when we asked how to implement a particular step: the per-seed random draws and the Heston discretisation (\texttt{Draws}, \texttt{draw}, \texttt{heston\_path} in \texttt{src/abm/model.py}), the GARCH(1,1) estimator (\texttt{garch11} in \texttt{src/abm/metrics.py}), the rank-biserial correlation, the detectable-effect calculation, the equivalence test and the Holm correction in \texttt{scripts/03\_analysis.py}, and the code that writes numbers and tables to LaTeX (\texttt{macro}, \texttt{fmt\_p}, \texttt{write\_tables} in the same script). Each of these places is marked by a comment in the code.
+  \item \textbf{Tests.} The unit tests in \texttt{tests/test\_model.py} were written with a generative AI assistant.
+  \item \textbf{Report.} A generative AI assistant checked the text of the report and the list of references.
+\end{itemize}
+
+\section{Checks of test assumptions}
+\begin{itemize}
+  \item Independence: every test uses one value per replication; replications have different seeds and share no state.
+  \item H1, Wilcoxon signed-rank: assumes the paired differences are symmetric around their median; skewness of $D_i$ is $\HoneSkew$. Shapiro--Wilk $p=\HoneSW$, so the paired $t$-test is also valid and gives the same conclusion.
+  \item H2, Mann--Whitney $U$ and KS: no distributional assumption, but both assume two independent samples, and ours are paired by seed. The pre-registered test therefore wastes the pairing. The paired Wilcoxon test (Section~\ref{sec:h2}, added after review) is the test the design allows; it detects a small effect that Mann--Whitney misses.
+  \item H3, Spearman: only needs independent observations; each level of $k$ uses its own seeds. The OLS supplement uses HC3 standard errors because the spread of $A$ differs across levels.
+\end{itemize}
+
+\end{document}
