@@ -1,0 +1,40 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\begin{document}
+{\large\bfseries Statement of contributions}\par
+Financial Mathematics project (final exam), HSE University, Faculty of Computer Science.\\
+Project: \emph{Does option dealers' hedging destabilise the market? An agent-based model calibrated to the S\&P 500.}\\
+Date: 13 December 2026
+
+\vspace{0.6em}
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.33\textwidth}>{\raggedright\arraybackslash}p{0.6\textwidth}}
+\toprule
+Member & Contribution \\
+\midrule
+Arseniy Anoshin &
+Model design and implementation (\texttt{src/abm/model.py}, \texttt{options.py}, \texttt{params.py}): agents, matching mechanism, option books, Black--Scholes and Leland hedging. Experiment runner (\texttt{scripts/02\_run\_experiments.py}) and unit tests. Report sections 4.1--4.2 (model), 5.1--5.3 (H1, sensitivity, $\varphi$) and 5.6 (robustness checks). Slides 1, 5, 8--10. \\
+Boris Kechko &
+Data and calibration (\texttt{scripts/01\_calibrate.py}): FRED data, method of moments, simulated method of moments, stylized facts. Statistical analysis (\texttt{scripts/03\_analysis.py}, \texttt{src/abm/metrics.py}): tests, bootstrap, Holm correction, GARCH. Literature review. Report sections 2 (literature), 4.3 (calibration) and 5.4--5.5 (H2, H3). Slides 2--4, 6, 11. \\
+Together &
+Research question and hypotheses (\texttt{hypotheses.md}), figures (\texttt{scripts/04\_figures.py}), introduction and conclusions, slides 7 and 12. \\
+\bottomrule
+\end{tabular}
+
+\vspace{1.2em}
+Each member speaks at the defence about the parts listed under their name. The use of generative AI tools is listed in the appendix ``Use of generative AI tools'' of the report.
+
+\vspace{3em}
+\begin{tabular}{p{0.45\textwidth}p{0.45\textwidth}}
+\rule{0.4\textwidth}{0.4pt} & \rule{0.4\textwidth}{0.4pt} \\
+Arseniy Anoshin & Boris Kechko \\
+\end{tabular}
+\end{document}
