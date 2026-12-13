@@ -1,0 +1,22 @@
+\begin{tabular}{lll}
+\toprule
+Parameter & Baseline value & Source \\
+\midrule
+Agents: fundament. / chartists / noise / dealers & 60 / 60 / 50 / 30 & assumption \\
+Steps $T$, burn-in, step length & 1500, 250, 1 trading day & assumption \\
+Heston long-run variance $\theta$ & 0.0283 & data (SMM) \\
+Heston mean reversion $\kappa$ & 2.56 & data (SMM) \\
+Heston vol of variance $\xi$ & 0.727 & data (SMM) \\
+Heston correlation $\rho$ & -0.708 & data (MoM) \\
+Drift $\mu$ & 0.141 & data (MoM) \\
+Fundamentalist strength $a$ & 3.678 & data (SMM) \\
+Noise-trader order s.d. $\sigma_n$ & 0.0789 & data (SMM) \\
+Chartist strength $c$, gain $\beta$ & 0.01, 1.0 & assumption \\
+Chartist windows $L_i$ (days) & 5--60 & assumption \\
+EWMA decay for $\hat\sigma$ & 0.94 & literature (RiskMetrics, 1996) \\
+Option book per dealer & straddles, strikes 95/100/105\% & assumption \\
+Option maturity, roll & 21 days, staggered & assumption \\
+Open interest (straddles per agent) & 0.003 (5 values in sensitivity) & assumption, varied \\
+Transaction cost $k$ (H3 only) & 0, 0.001, 0.0025, 0.005, 0.01 & literature range, varied \\
+\bottomrule
+\end{tabular}
