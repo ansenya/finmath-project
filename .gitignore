@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+results/runs/
+*.aux
+*.log
+*.out
+*.toc
+*.nav
+*.snm
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.fls
+*.fdb_latexmk
+*.synctex.gz
